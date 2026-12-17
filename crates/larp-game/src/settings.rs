@@ -1053,26 +1053,6 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Now,
         env: None,
     },
-    Setting {
-        key: "panel_scale",
-        page: Page::Picture,
-        label: "Performance overlay size",
-        about: "Resize the F9 performance overlay and its text. Large sizes shrink to fit the screen.",
-        target: Target::PanelScale,
-        choices: PANEL_SCALES,
-        when: When::Now,
-        env: Some("LARP_PANEL_SCALE"),
-    },
-    Setting {
-        key: "perf_alerts",
-        page: Page::Picture,
-        label: "Perf Alerts",
-        about: "Auto warns only when VRAM, memory or shader compiling hurts FPS (F11 hides it). Always shows what limits FPS at the top. Off: none.",
-        target: Target::PerfAlerts,
-        choices: PERF_ALERTS,
-        when: When::Now,
-        env: None,
-    },
     // RenoDX HDR tonemapper (`larp_gpu::renodx`), ported from the Enhanced
     // larp fork: replaces the title's ACES LUT and HDR blit on HDR10 output.
     renodx(
@@ -1116,6 +1096,26 @@ pub const SETTINGS: &[Setting] = &[
         RenoDxParam::VanillaColor,
         RENODX_SHARES,
     ),
+    Setting {
+        key: "panel_scale",
+        page: Page::Picture,
+        label: "Performance overlay size",
+        about: "Resize the F9 performance overlay and its text. Large sizes shrink to fit the screen.",
+        target: Target::PanelScale,
+        choices: PANEL_SCALES,
+        when: When::Now,
+        env: Some("LARP_PANEL_SCALE"),
+    },
+    Setting {
+        key: "perf_alerts",
+        page: Page::Picture,
+        label: "Perf Alerts",
+        about: "Auto warns only when VRAM, memory or shader compiling hurts FPS (F11 hides it). Always shows what limits FPS at the top. Off: none.",
+        target: Target::PerfAlerts,
+        choices: PERF_ALERTS,
+        when: When::Now,
+        env: None,
+    },
     Setting {
         key: "left_stick_sensitivity",
         page: Page::Picture,

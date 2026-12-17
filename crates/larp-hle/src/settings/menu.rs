@@ -184,6 +184,7 @@ fn picture_page(key: &str) -> usize {
         | "aim_vignette" | "dark_edges" | "heat_haze" | "motion_blur" | "motion_blur_limit"
         | "motion_blur_scale" | "scaling_mode" | "taa" | "sync_interval" | "rain_fix"
         | "panel_scale" | "perf_alerts" => HDR_FX_PAGE,
+        k if k.starts_with("renodx") => HDR_FX_PAGE,
         "left_stick_sensitivity" | "left_stick_curve" | "right_stick_sensitivity" | "right_stick_curve" => CONTROLS_PAGE,
         _ => PICTURE_PAGE,
     }

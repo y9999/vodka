@@ -7860,6 +7860,13 @@ impl State {
         #[cfg(feature = "diagnostics")]
         self.note_views(list, true, None);
         inc_dispatched();
+        if crate::renodx::is_active()
+            && let Some(role) = p.stages.first().and_then(|s| s.shader.renodx)
+            && ![x, y, z].contains(&0)
+            && self.renodx_dispatch(list, p, [x, y, z], role)
+        {
+            self.after_foreign(list);
+        }
     }
 
     /// With the pass recorder on (`crate::passrec`), before an execution of
@@ -8758,6 +8765,96 @@ impl State {
             View::Shader(r, _) | View::Unordered(r, ..) => Some(r),
             _ => None,
         }
+    }
+
+    /// [`Self::resolve_table_resource`] with the host copy and its description
+    /// (`crate::renodx`).
+    fn resolve_table_host(
+        &self,
+        compute: bool,
+        slot: u8,
+        offset_dwords: u32,
+    ) -> Option<(usize, ID3D12Resource, D3D12_RESOURCE_DESC)> {
+        let resource = self.resolve_table_resource(compute, slot, offset_dwords)?;
+        let host_res = crate::resource::host_resource(resource as This)?;
+        // SAFETY: live D3D12 resource.
+        let desc = unsafe { host_res.GetDesc() };
+        Some((resource, host_res.clone(), desc))
+    }
+
+    /// After one of the title's RenoDX-tagged compute programs ran
+    /// (`crate::renodx`): true when it recorded work of its own on `list`.
+    fn renodx_dispatch(
+        &self,
+        list: &HostList,
+        p: &HostPipeline,
+        dispatch: [u32; 3],
+        role: crate::renodx::Role,
+    ) -> bool {
+        let Some(t) = p.stages.first().map(|s| s.translated()) else {
+            return false;
+        };
+        let find_3d_uav = || {
+            self.resolve_table_host(true, 1, 8)
+                .filter(|(_, _, d)| d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D)
+                .or_else(|| {
+                    t.used
+                        .iter()
+                        .filter(|u| u.kind == ResourceType::Uav && u.root == RootType::Table)
+                        .filter_map(|u| self.resolve_table_host(true, u.slot, u.table_offset_dwords))
+                        .find(|(_, _, d)| d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D)
+                })
+        };
+        match role {
+            crate::renodx::Role::BakeAcesLut => {
+                let Some((title_res, host_res, _)) = find_3d_uav() else {
+                    return false;
+                };
+                let cbv0: Vec<f32> = self.probe_view_words(true, 1, 0, 0, 8).into_iter().map(f32::from_bits).collect();
+                let cbv1: Vec<f32> = self.probe_view_words(true, 1, 16, 0, 8).into_iter().map(f32::from_bits).collect();
+                let s28_probe = self.probe_view_words(true, 1, 0, 0x114, 1).first().copied().map(f32::from_bits);
+                let probe = crate::renodx::BakeProbe { dispatch, cbv0_floats: &cbv0, cbv1_floats: &cbv1, s28_probe };
+                crate::renodx::after_bake_lut(list, title_res as This, &host_res, &probe)
+            }
+            crate::renodx::Role::BakeHdrCustomLut | crate::renodx::Role::BlitHdrAces => false,
+        }
+    }
+
+    /// Before the title's HDR blit (`crate::renodx`): `(replaced the draw,
+    /// recorded state of its own)`.
+    fn renodx_draw(&self, list: &HostList, p: &HostPipeline) -> (bool, bool) {
+        let Some(&target) = self.targets.first() else {
+            return (false, false);
+        };
+        let Some(rtv_res) = crate::resource::host_resource(target as This) else {
+            return (false, false);
+        };
+        // SAFETY: live render target resource.
+        let rtv_format = unsafe { rtv_res.GetDesc().Format };
+        let big = |d: &D3D12_RESOURCE_DESC| {
+            d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && d.Width >= 320 && d.Height >= 180
+        };
+        let scene = self.resolve_table_host(false, 0, 16).filter(|(_, _, d)| big(d)).or_else(|| {
+            p.stages
+                .iter()
+                .find(|s| s.shader.renodx == Some(crate::renodx::Role::BlitHdrAces))
+                .map(|s| s.translated())
+                .into_iter()
+                .flat_map(|t| t.used.iter())
+                .filter(|u| u.kind == ResourceType::Srv && u.root == RootType::Table)
+                .filter_map(|u| self.resolve_table_host(false, u.slot, u.table_offset_dwords))
+                .find(|(_, _, d)| big(d))
+        });
+        let Some((_, scene_res, scene_desc)) = scene else {
+            return (false, false);
+        };
+        let words0 = self.probe_view_words(false, 0, 0, 0x44, 10);
+        let words1 = self.probe_view_words(false, 0, 24, 0x54, 16);
+        let transfer_mode = words0.get(5).copied();
+        let cbv0_floats: Vec<f32> = words0.into_iter().map(f32::from_bits).collect();
+        let cbv1_floats: Vec<f32> = words1.into_iter().map(f32::from_bits).collect();
+        let probe = crate::renodx::BlitProbe { transfer_mode, cbv0_floats: &cbv0_floats, cbv1_floats: &cbv1_floats };
+        crate::renodx::replace_blit(list, &scene_res, &scene_desc, rtv_format, Some(&probe))
     }
 
     fn observe_rr_dispatch(&self, p: &HostPipeline) {
@@ -11916,11 +12013,31 @@ impl State {
             let recorded =
                 self.record_before(list, false, || format!("draw {count}x{instances} from {from} instance {first_instance}"));
             list.note_gpu_work();
-            // SAFETY: an open list with everything set.
-            unsafe {
-                list.list
-                    .DrawInstanced(count, instances, from, first_instance)
-            };
+            // RenoDX (`crate::renodx`): the title's HDR blit replaced by ours.
+            let mut renodx_replaced = false;
+            if crate::renodx::needs_blit_hook()
+                && let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This)
+                && p.stages
+                    .iter()
+                    .any(|s| s.shader.renodx == Some(crate::renodx::Role::BlitHdrAces))
+            {
+                let (replaced, touched) = self.renodx_draw(list, p);
+                if touched {
+                    // Our passes left their own pipeline, roots and heaps on the
+                    // list: the title's next command binds its own again.
+                    self.after_foreign(list);
+                }
+                // Our work ran in place of the title's draw, or before it: then
+                // the title's state is bound again for its own draw.
+                renodx_replaced = replaced || (touched && self.prepare_for(list, false).is_none());
+            }
+            if !renodx_replaced {
+                // SAFETY: an open list with everything set.
+                unsafe {
+                    list.list
+                        .DrawInstanced(count, instances, from, first_instance)
+                };
+            }
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
             #[cfg(feature = "diagnostics")]

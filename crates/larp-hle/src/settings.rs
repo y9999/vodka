@@ -300,6 +300,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         | Target::RainFix
         | Target::StickSensitivity(_)
         | Target::StickCurve(_)
+        | Target::RenoDx(_)
         | Target::PerfAlerts => None,
         Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
@@ -366,6 +367,23 @@ fn ours(target: Target, value: Option<f64>) {
         Target::DisplayMode => larp_gpu::ask_display_mode(value.is_none_or(|v| v >= 0.5)),
         Target::Hdr => larp_gpu::hdr::ask_hdr(value.is_some_and(|v| v >= 0.5)),
         Target::HdrPaperWhite => larp_gpu::hdr::ask_paper_white(value.map(|v| v as f32)),
+        Target::RenoDx(param) => {
+            use larp_game::settings::RenoDxParam as P;
+            use larp_gpu::renodx;
+            match param {
+                P::Mode => renodx::ask_mode(value.map(|v| v as u32)),
+                P::Peak => renodx::ask_peak(value.unwrap_or(0.0)),
+                P::PaperWhite => renodx::ask_paper_white(value),
+                P::Exposure => renodx::ask_exposure(value.unwrap_or(0.0)),
+                P::Contrast => renodx::ask_contrast(value.unwrap_or(1.0)),
+                P::Shadows => renodx::ask_shadows(value.unwrap_or(1.0)),
+                P::Highlights => renodx::ask_highlights(value.unwrap_or(1.0)),
+                P::Saturation => renodx::ask_saturation(value.unwrap_or(1.0)),
+                P::Blowout => renodx::ask_blowout(value.unwrap_or(0.0)),
+                P::Flare => renodx::ask_flare(value.unwrap_or(0.0)),
+                P::VanillaColor => renodx::ask_vanilla_color(value.unwrap_or(1.0)),
+            }
+        }
         Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
         Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
         Target::RainFix => RAIN_FIX.store(value.map_or(0, |v| if v == 0.0 { 1 } else { 2 }), Ordering::Relaxed),
@@ -409,6 +427,7 @@ fn ours_status(def: &Setting) -> String {
         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
         Target::DisplayMode => larp_gpu::display_mode_status(),
         Target::Hdr | Target::HdrPaperWhite => larp_gpu::hdr::status(),
+        Target::RenoDx(_) => larp_gpu::renodx::status(),
         Target::CrowdDensity => crate::population::crowd_status(),
         Target::TrafficDensity => crate::population::traffic_status(),
         Target::PerfAlerts => larp_gpu::overlay::advisor::status(),
@@ -844,6 +863,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::RainFix
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
+            | Target::RenoDx(_)
             | Target::PerfAlerts => None,
         }
     }
@@ -890,6 +910,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::RainFix
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
+            | Target::RenoDx(_)
             | Target::PerfAlerts => {}
         }
     }

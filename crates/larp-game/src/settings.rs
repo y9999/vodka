@@ -82,6 +82,8 @@ pub enum Target {
     /// Nits the title's interface planes and the layer's overlays are
     /// shown at on an HDR10 output (`larp_gpu::hdr::ask_paper_white`).
     HdrPaperWhite,
+    /// The RenoDX HDR tonemapper (`larp_gpu::renodx`): one of its settings.
+    RenoDx(RenoDxParam),
     /// Composite draw distance scale (`lod_scale`, `grass_lod`, and inverse
     /// `small_cull_threshold` for `< 100%`) applied dynamically to un-overridden fields.
     DrawScale,
@@ -101,6 +103,26 @@ pub enum Target {
     StickSensitivity(Stick),
     /// How one of the pad's sticks answers small moves: 0 linear, 1 quadratic.
     StickCurve(Stick),
+}
+
+/// One setting of the RenoDX HDR tonemapper ([`Target::RenoDx`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenoDxParam {
+    /// 0 off (the title's own tonemap), 1 RenoDRT, 2 DICE, 3 Hermite.
+    Mode,
+    /// Peak nits it maps to (0: the display's).
+    Peak,
+    /// Nits of the scene's diffuse white.
+    PaperWhite,
+    Exposure,
+    Contrast,
+    Shadows,
+    Highlights,
+    Saturation,
+    Blowout,
+    Flare,
+    /// Share of the title's own ACES hue and colourfulness, 0 to 1.
+    VanillaColor,
 }
 
 /// One of the pad's sticks ([`Target::StickSensitivity`], [`Target::StickCurve`]).
@@ -136,6 +158,16 @@ impl Target {
             Target::DisplayMode => Some("borderless"),
             Target::Hdr => Some("off"),
             Target::HdrPaperWhite => Some("150"),
+            Target::RenoDx(p) => Some(match p {
+                RenoDxParam::Mode => "off",
+                RenoDxParam::Peak => "auto",
+                RenoDxParam::PaperWhite => "203",
+                RenoDxParam::Exposure | RenoDxParam::Blowout | RenoDxParam::Flare => "0",
+                RenoDxParam::Contrast | RenoDxParam::Shadows | RenoDxParam::Highlights | RenoDxParam::Saturation => {
+                    "1"
+                }
+                RenoDxParam::VanillaColor => "100%",
+            }),
             Target::RainFix => Some("launcher"),
             Target::PerfAlerts => Some("auto"),
             Target::StickCurve(_) => Some("linear"),
@@ -171,6 +203,7 @@ impl Target {
             | Target::DisplayMode
             | Target::Hdr
             | Target::HdrPaperWhite
+            | Target::RenoDx(_)
             | Target::CrowdDensity
             | Target::TrafficDensity
             | Target::PanelScale
@@ -438,6 +471,79 @@ const HDR_LEVELS: &[Choice] = numbers![
 /// Nits for the interface's white on an HDR10 output (BT.2408 puts it at 203).
 const HDR_PAPER_WHITES: &[Choice] = numbers![80, 100, 120, 150, 180, 203, 250, 300, 400, 500];
 
+const RENODX_MODES: &[Choice] = &[c("off", 0.0), c("renodrt", 1.0), c("dice", 2.0), c("hermite", 3.0)];
+const RENODX_PEAKS: &[Choice] = &[
+    c("auto", 0.0),
+    c("400", 400.0),
+    c("600", 600.0),
+    c("800", 800.0),
+    c("1000", 1000.0),
+    c("1200", 1200.0),
+    c("1400", 1400.0),
+    c("1500", 1500.0),
+    c("1600", 1600.0),
+    c("2000", 2000.0),
+    c("3000", 3000.0),
+    c("4000", 4000.0),
+];
+const RENODX_PAPER_WHITES: &[Choice] = numbers![80, 100, 120, 150, 180, 203, 250, 300, 350, 400, 500];
+const RENODX_EXPOSURES: &[Choice] = &[
+    c("-2", -2.0),
+    c("-1.5", -1.5),
+    c("-1", -1.0),
+    c("-0.75", -0.75),
+    c("-0.5", -0.5),
+    c("-0.25", -0.25),
+    c("0", 0.0),
+    c("0.25", 0.25),
+    c("0.5", 0.5),
+    c("0.75", 0.75),
+    c("1", 1.0),
+    c("1.5", 1.5),
+    c("2", 2.0),
+];
+const RENODX_GRADES: &[Choice] = &[
+    c("0.7", 0.7),
+    c("0.8", 0.8),
+    c("0.9", 0.9),
+    c("1", 1.0),
+    c("1.1", 1.1),
+    c("1.2", 1.2),
+    c("1.3", 1.3),
+    c("1.4", 1.4),
+];
+const RENODX_SATURATIONS: &[Choice] = &[
+    c("0.5", 0.5),
+    c("0.6", 0.6),
+    c("0.7", 0.7),
+    c("0.8", 0.8),
+    c("0.9", 0.9),
+    c("1", 1.0),
+    c("1.1", 1.1),
+    c("1.2", 1.2),
+    c("1.3", 1.3),
+    c("1.4", 1.4),
+    c("1.5", 1.5),
+];
+const RENODX_BLOWOUTS: &[Choice] = &[
+    c("0", 0.0),
+    c("0.1", 0.1),
+    c("0.2", 0.2),
+    c("0.25", 0.25),
+    c("0.3", 0.3),
+    c("0.4", 0.4),
+    c("0.5", 0.5),
+    c("0.6", 0.6),
+    c("0.75", 0.75),
+    c("1", 1.0),
+];
+const RENODX_FLARES: &[Choice] = &[c("0", 0.0), c("0.05", 0.05), c("0.1", 0.1), c("0.15", 0.15), c("0.2", 0.2), c("0.25", 0.25)];
+const RENODX_SHARES: &[Choice] = &[c("0%", 0.0), c("25%", 0.25), c("50%", 0.5), c("75%", 0.75), c("100%", 1.0)];
+
+const fn renodx(key: &'static str, label: &'static str, about: &'static str, p: RenoDxParam, choices: &'static [Choice]) -> Setting {
+    Setting { key, page: Page::Picture, label, about, target: Target::RenoDx(p), choices, when: When::Now, env: None }
+}
+
 const fn field(at: usize, kind: Kind) -> Target {
     Target::Field { at, kind }
 }
@@ -572,6 +678,49 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Now,
         env: Some("LARP_HDR_PAPER_WHITE"),
     },
+    // RenoDX HDR tonemapper (`larp_gpu::renodx`), ported from the Enhanced
+    // larp fork: replaces the title's ACES LUT and HDR blit on HDR10 output.
+    renodx(
+        "renodx",
+        "RenoDX HDR tonemapper",
+        "Replaces the game's HDR tonemap on HDR10 output. Off keeps the game's own.",
+        RenoDxParam::Mode,
+        RENODX_MODES,
+    ),
+    renodx(
+        "renodx_peak",
+        "RenoDX peak (nits)",
+        "Brightest highlights RenoDX maps to. Auto uses the display's peak.",
+        RenoDxParam::Peak,
+        RENODX_PEAKS,
+    ),
+    renodx(
+        "renodx_paper_white",
+        "RenoDX scene white (nits)",
+        "Brightness of diffuse white in the scene with RenoDX. The default is 203.",
+        RenoDxParam::PaperWhite,
+        RENODX_PAPER_WHITES,
+    ),
+    renodx("renodx_exposure", "RenoDX exposure", "Scene exposure with RenoDX, in stops.", RenoDxParam::Exposure, RENODX_EXPOSURES),
+    renodx("renodx_contrast", "RenoDX contrast", "Scene contrast with RenoDX.", RenoDxParam::Contrast, RENODX_GRADES),
+    renodx("renodx_shadows", "RenoDX shadows", "Shadow level with RenoDX.", RenoDxParam::Shadows, RENODX_GRADES),
+    renodx("renodx_highlights", "RenoDX highlights", "Highlight level with RenoDX.", RenoDxParam::Highlights, RENODX_GRADES),
+    renodx("renodx_saturation", "RenoDX saturation", "Colour saturation with RenoDX.", RenoDxParam::Saturation, RENODX_SATURATIONS),
+    renodx(
+        "renodx_blowout",
+        "RenoDX highlight blowout",
+        "How much bright colours desaturate towards white with RenoDX. 0 keeps them.",
+        RenoDxParam::Blowout,
+        RENODX_BLOWOUTS,
+    ),
+    renodx("renodx_flare", "RenoDX flare", "Lifts the darkest blacks slightly with RenoDX.", RenoDxParam::Flare, RENODX_FLARES),
+    renodx(
+        "renodx_vanilla_color",
+        "RenoDX game colour",
+        "Share of the game's own hue and colourfulness kept with RenoDX.",
+        RenoDxParam::VanillaColor,
+        RENODX_SHARES,
+    ),
     Setting {
         key: "frame_rate",
         page: Page::Picture,

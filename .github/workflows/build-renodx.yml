@@ -1,0 +1,71 @@
+name: Build vodka.exe with RenoDX
+
+on:
+  push:
+    branches: [renodx-hdr]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        shell: pwsh
+        run: |
+          rustup toolchain install
+          rustup show
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build vodka.exe (release, as scripts/build-release.ps1 does)
+        shell: pwsh
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+          CARGO_PROFILE_RELEASE_LTO: fat
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '1'
+        run: |
+          $env:VODKA_BUILD_ID = "${{ github.sha }}".Substring(0, 12) + '-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss')
+          cargo build --release --locked -p larp --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item target\x86_64-pc-windows-msvc\release\vodka.exe vodka.exe
+          Get-FileHash vodka.exe | Format-List
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vodka-renodx
+          path: vodka.exe
+          if-no-files-found: error
+
+  tests:
+    name: Tests (settings, RenoDX)
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        shell: pwsh
+        run: |
+          rustup toolchain install
+          rustup show
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tests
+      - name: cargo test (larp-game, larp-hle settings, larp-gpu renodx)
+        shell: pwsh
+        run: |
+          cargo test --locked -p larp-game --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p larp-hle --lib settings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p larp-gpu --lib renodx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -58,6 +58,8 @@ pub mod dlss;
 pub mod dlssfg;
 pub mod framewarp;
 pub mod rr;
+/// RenoDX HDR tonemapper (`renodx` in settings.ini).
+pub mod renodx;
 pub(crate) mod mip_bias;
 pub mod ffx;
 pub mod fsr;
